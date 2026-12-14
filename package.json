@@ -1,0 +1,5 @@
+{
+  "name": "xutuv",
+  "version": "0.1.0",
+  "description": "Hyphen norm checks for UUIDs and IDs (typescript, single file, no dependencies)"
+}
