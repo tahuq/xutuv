@@ -1,100 +1,106 @@
 # xutuv
 
-xutuv exists because hyphen norm on UUIDs and IDs kept going wrong in our scripts.
+Dual stack record checker CLI: xutuv compares A and AAAA entries across your hostnames and finds services reachable over only one protocol.
 
-Hyphen norm checks for UUIDs and IDs (typescript, single file, no dependencies)
+I wrote xutuv when half our mobile users could not reach a new endpoint that had no version four address. It is a single Python module.
 
-## Documentation
+## Manual
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
+- USAGE.md for the switches
+- DESIGN.md for the pairing logic
+- FAQ.md about address families
+- CHANGELOG.md for release differences
+- EXAMPLES.md with host lists and reports
+- releases and a wiki are kept with the project
 
-## Setup
+## Why pairing matters
+
+Clients try both families and use whichever connects first. A stale AAAA entry pointing at a decommissioned box therefore produces intermittent slowness for some visitors, while your own laptop, stuck on version four, sees nothing wrong.
+
+## Installing
 
 ```sh
-npm install github:tahuq/xutuv
+pipx install ./xutuv
 ```
 
-Zero dependencies; requires Node 20 or newer.
+Python 3.11, using the resolver that ships with the operating system.
 
-## Quick start
+## Using it
 
 ```sh
-npx xutuv sample.uuid
+xutuv pair --hosts fleet.txt --probe 443
 ```
 
-From code:
+As a library:
 
-```ts
-import { run } from "./index";
+```python
+from xutuv import survey
 
-process.exitCode = run(["--json", "sample.uuid"]);
+for row in survey(["shop.corp.internal"], port=8443):
+    print(row.name, row.v4_ok, row.v6_ok)
 ```
 
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
+The command ends with 0 if every host is paired and answering, 7 for gaps, and 11 if resolution itself failed.
 
-## Command-line options
+## Switches
 
-| Option | Effect |
+| Switch | Result |
 |---|---|
-| `--json` | emit a JSON array of findings |
-| `--no-output` | only the exit status matters |
-| `--stop` | halt after the first failing check |
-| `--from-stdin` | take input on standard input |
-| `--first N` | check only the first N identifiers |
+| `--probe 443` | open a connection on each address |
+| `--wait 2.5` | seconds before an attempt is abandoned |
+| `--allow-v4-only list.txt` | accept known single family hosts |
 
-## The problem
+## Findings you may see
 
-What goes wrong in practice: uppercase and lowercase hex forms denote the same UUID; and separately, byte order of UUIDs differs in some Microsoft formats.
+- A name with several addresses where one refuses connections.
+- An IPv4 mapped value published as AAAA, which clients cannot use.
+- Differing lifetimes on the two record sets, causing staggered cutovers.
 
-## Checks
+## Questions
 
-- The nil UUID (all zeros) often slips through validation.
-- ULIDs use Crockford base32 and sort lexically by time.
-- Some systems store UUIDs with braces or without hyphens.
+**Does it need a version six uplink?**
+Probing does; without one those columns read `skipped`.
 
-## Common questions
+**Can it read a zone file instead?**
+Yes, with `--from-zone`.
 
-**Same input, same output?**
-Yes, byte for byte.
+**Is the report stable?**
+Hosts are printed in input order.
 
-**Why not a full framework?**
-This is meant to be dropped into a script without adding a dependency tree.
+**How many hosts can it take?**
+A thousand finish in under a minute at the default concurrency of 50.
 
-**CI friendly?**
-Yes; exit status plus optional JSON.
+## What it leaves out
 
+Routing quality and path MTU problems are outside a simple connection attempt.
 
-## Reporting issues
+## Contributing
 
-Open an issue with the smallest identifier that shows the problem.
+Paste the row that looks wrong together with what `dig` shows for that name.
 
-## Reference
+## Notes on address families
 
-Uppercase and lowercase hex forms denote the same UUID. Byte order of UUIDs differs in some Microsoft formats. The nil UUID (all zeros) often slips through validation. ULIDs use Crockford base32 and sort lexically by time. Some systems store UUIDs with braces or without hyphens. UUID version 7 is time-ordered, version 4 is random.
+Publishing AAAA is a promise that the service listens there. Firewalls often have a separate rule set for the newer protocol, and it is commonly forgotten. Some mail receivers demand reverse entries for sending addresses on version six. Networks with translation can synthesise AAAA answers, which masks a missing record during office trials. Load balancers may accept one family and reset the other.
 
-## Example run
+## Sample survey
 
 ```
-[FIXABLE] xutuv identifier=1 uppercase and lowercase hex forms denote the same UUID
-[OK] xutuv identifier=2 byte order of UUIDs differs in some Microsoft formats
-[WARN] xutuv identifier=3 the nil UUID (all zeros) often slips through validation
-[FIXABLE] xutuv identifier=4 ULIDs use Crockford base32 and sort lexically by time
-[OK] xutuv identifier=5 some systems store UUIDs with braces or without hyphens
-[OK] xutuv identifier=6 UUID version 7 is time-ordered, version 4 is random
-[WARN] xutuv identifier=7 uppercase and lowercase hex forms denote the same UUID
-[OK] xutuv identifier=8 byte order of UUIDs differs in some Microsoft formats
-[WARN] xutuv identifier=9 the nil UUID (all zeros) often slips through validation
+host                  A   AAAA  v4     v6
+shop.corp.internal    2   2     ok     ok
+api.corp.internal     1   0     ok     -        v4 only
+img.corp.internal     1   1     ok     refused
+mail.corp.internal    1   1     ok     timeout
+4 hosts, 3 need attention
 ```
 
-## How it is tested
+## Verification
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+A stub resolver with scripted answers and local listeners reproduces each finding, so no real network is involved in a build.
 
-## Principles
+## Decisions
 
-Stable ordering of results. Fails closed; options open it up. Results on stdout, errors on stderr.
+A missing address and a dead address are reported differently, as their fixes differ. Exceptions live in a file under version control, where someone can review why they exist.
 
-## Releases
+## Versions
 
-- 0.1.0 published as a GitHub release.
+- 1.1: zone file input.
